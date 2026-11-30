@@ -1,0 +1,62 @@
+[
+  {
+    "date": "2026-11-20",
+    "stars": 1,
+    "installer": 5,
+    "zip": 6
+  },
+  {
+    "date": "2026-11-21",
+    "stars": 1,
+    "installer": 6,
+    "zip": 6
+  },
+  {
+    "date": "2026-11-22",
+    "stars": 2,
+    "installer": 18,
+    "zip": 19
+  },
+  {
+    "date": "2026-11-23",
+    "stars": 2,
+    "installer": 24,
+    "zip": 22
+  },
+  {
+    "date": "2026-11-24",
+    "stars": 2,
+    "installer": 40,
+    "zip": 28
+  },
+  {
+    "date": "2026-11-25",
+    "stars": 2,
+    "installer": 58,
+    "zip": 33
+  },
+  {
+    "date": "2026-11-26",
+    "stars": 2,
+    "installer": 60,
+    "zip": 33
+  },
+  {
+    "date": "2026-11-27",
+    "stars": 2,
+    "installer": 64,
+    "zip": 34
+  },
+  {
+    "date": "2026-11-28",
+    "stars": 2,
+    "installer": 67,
+    "zip": 36
+  },
+  {
+    "date": "2026-11-29",
+    "stars": 2,
+    "installer": 67,
+    "zip": 36
+  }
+]

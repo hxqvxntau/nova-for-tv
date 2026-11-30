@@ -47,16 +47,27 @@
       var native = tag === 'BUTTON' || tag === 'A' || tag === 'SELECT' || el.hasAttribute('role') || (el.hasAttribute('tabindex') && el.tabIndex >= 0);
       var pointer = getComputedStyle(el).cursor === 'pointer';
       if (!native && !pointer) continue;
-      // Keep the outermost clickable element of a nested group.
-      var parent = el.parentElement;
-      if (parent && parent !== document.body && getComputedStyle(parent).cursor === 'pointer' && !native) continue;
       if (el.tagName === 'VIDEO') continue;
+      if (/полноэкран|fullscreen|full screen/i.test((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || ''))) continue;
       if (!visible(el)) continue;
       var r = el.getBoundingClientRect();
       if (r.width > innerWidth * 0.8 && r.height > innerHeight * 0.6) continue; // the video surface itself
       list.push(el);
     }
-    return list.filter(function (el) { return !list.some(function (other) { return other !== el && other.contains(el) && (other.tagName === 'BUTTON' || other.tagName === 'A'); }); });
+    // `cursor: pointer` is inherited, so a whole menu and every node inside it
+    // look clickable. Reduce each nested group to one target per menu row:
+    function isLink(el) { return el.tagName === 'BUTTON' || el.tagName === 'A'; }
+    // 1. Nothing inside a real button or link.
+    list = list.filter(function (el) { return !list.some(function (o) { return o !== el && isLink(o) && o.contains(el); }); });
+    // 2. Wrappers that hold a clickable of (almost) their full width open up
+    //    to it: menu -> submenu -> list -> item, row -> row header.
+    list = list.filter(function (el) {
+      if (isLink(el)) return true;
+      var width = el.getBoundingClientRect().width;
+      return !list.some(function (o) { return o !== el && el.contains(o) && o.getBoundingClientRect().width >= width * 0.9; });
+    });
+    // 3. Of what remains nested, keep the outer one (row, not its label and value).
+    return list.filter(function (el) { return !list.some(function (o) { return o !== el && o.contains(el); }); });
   }
 
   function wake() {
@@ -171,9 +182,20 @@
     }
     if (c === 'nav:click' && current) {
       wake();
+      var before = current.getBoundingClientRect();
       click(current);
-      // Menus open after a click: keep the ring on a still-visible target.
-      setTimeout(function () { if (current && !visible(current)) { current = null; move('down'); } else showRing(current); }, 250);
+      // A click may open a submenu or close a menu. If the target disappeared,
+      // continue from the control nearest to where it was.
+      setTimeout(function () {
+        if (current && document.contains(current) && visible(current)) { showRing(current); return; }
+        var list = controls(), cx = before.left + before.width / 2, cy = before.top + before.height / 2, best = null, d = Infinity;
+        list.forEach(function (el) {
+          var r = el.getBoundingClientRect(), dx = r.left + r.width / 2 - cx, dy = r.top + r.height / 2 - cy, dist = dx * dx + dy * dy;
+          if (dist < d) { d = dist; best = el; }
+        });
+        current = best;
+        showRing(current);
+      }, 300);
     }
   }
 

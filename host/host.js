@@ -4,7 +4,7 @@
 // Pure logic modules from NOVA's electron/ folder are reused as-is.
 
 import { nativeFetch, readFile, writeFile, player, onPlayerEvent, systemLanguages, openExternal, exitApp, isAndroid } from './native.js';
-import { installTvNavigation } from './tv-navigation.js';
+import { installTvNavigation, focusPlayerSlot } from './tv-navigation.js';
 import englishMessages from '../nova/electron/locales/en.json';
 import premieresSeed from '../nova/electron/premieres-seed.json';
 import { resolveLanguage } from '../nova/electron/language.cjs';
@@ -359,8 +359,11 @@ function closeTab(id) {
 }
 
 function setFullscreen(value) {
+  const was = fullscreen;
   fullscreen = Boolean(value) && Boolean(tabs.get(active));
   layout(); emit();
+  // Leaving fullscreen: put the remote's focus on the video window.
+  if (was && !fullscreen) setTimeout(focusPlayerSlot, 120);
 }
 function toggleFullscreen() { setFullscreen(!fullscreen); }
 

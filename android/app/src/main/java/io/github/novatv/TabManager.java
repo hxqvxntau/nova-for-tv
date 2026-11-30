@@ -66,22 +66,78 @@ final class TabManager {
         return tab != null && ("player".equals(tab.kind) || "trailer".equals(tab.kind));
     }
 
-    /** Script injected into every frame of a player tab: reports video facts and obeys remote commands. */
-    private static String buildFrameScript(String probe) {
-        return "(function(){if(window.__novaFrame)return;window.__novaFrame=1;" +
-                "var id=Math.random().toString(36).slice(2);" +
-                "function probe(){try{return " + probe + ";}catch(e){return [];}}" +
-                "function best(){var v=[].slice.call(document.querySelectorAll('video'));" +
-                "v.sort(function(a,b){return (b.videoWidth*b.videoHeight)-(a.videoWidth*a.videoHeight)||(b.duration||0)-(a.duration||0);});return v[0];}" +
-                "function send(m){try{window.novaBridge&&novaBridge.postMessage(JSON.stringify(m));}catch(e){}}" +
-                "setInterval(function(){if(!document.querySelector('video'))return;var v=probe();if(v&&v.length)send({type:'facts',frame:id,videos:v});},2000);" +
-                "if(window.novaBridge){send({type:'hello',frame:id});novaBridge.onmessage=function(e){var c=String(e.data||'');var v=best();if(!v)return;" +
-                "if(c==='toggle'){if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}else v.pause();}" +
-                "else if(c==='pause'){v.pause();}" +
-                "else if(c.indexOf('seek:')===0){var t=v.currentTime+Number(c.slice(5));if(isFinite(v.duration))t=Math.min(t,v.duration-1);v.currentTime=Math.max(0,t);}" +
-                "};}" +
-                "})();";
+    /** Script injected into every frame of a player tab: video facts + remote navigation (assets/frame-nav.js). */
+    private String buildFrameScript(String probe) {
+        try (java.io.InputStream in = activity.getAssets().open("frame-nav.js")) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+            return out.toString("UTF-8").replace("__NOVA_PROBE__", probe);
+        } catch (Exception e) {
+            return "";
+        }
     }
+
+    /** Remote drives the provider's own controls (entered with Up in fullscreen). */
+    private boolean controlsMode;
+
+    boolean inControlsMode() { return controlsMode && isFullscreen(); }
+
+    void enterControls() {
+        controlsMode = true;
+        Tab tab = tabs.get(activeId);
+        if (tab != null) hover(tab);
+        activity.main.postDelayed(() -> { if (controlsMode) command("nav:enter"); }, 250);
+    }
+
+    void navigate(String direction) {
+        Tab tab = tabs.get(activeId);
+        if (tab != null) hover(tab);
+        command("nav:" + direction);
+    }
+
+    private int hoverStep;
+
+    /** A real mouse move over the video: providers show their auto-hidden controls. */
+    private void hover(Tab tab) {
+        WebView v = tab.view;
+        if (v == null || v.getWidth() == 0) return;
+        float x = v.getWidth() * 0.5f + (hoverStep++ % 2 == 0 ? 3 : -3);
+        float y = v.getHeight() * 0.55f;
+        long now = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent.PointerProperties[] props = { new android.view.MotionEvent.PointerProperties() };
+        props[0].id = 0;
+        props[0].toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE;
+        android.view.MotionEvent.PointerCoords[] coords = { new android.view.MotionEvent.PointerCoords() };
+        coords[0].x = x;
+        coords[0].y = y;
+        for (int action : new int[]{android.view.MotionEvent.ACTION_HOVER_ENTER, android.view.MotionEvent.ACTION_HOVER_MOVE}) {
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(now, now, action, 1, props, coords,
+                    0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0);
+            v.dispatchGenericMotionEvent(event);
+            event.recycle();
+        }
+    }
+
+    /** A real tap at page CSS coordinates (x, y) of a page whose viewport is `width` CSS px wide. */
+    private void tap(Tab tab, double x, double y, double width) {
+        WebView v = tab.view;
+        if (v == null || v.getWidth() == 0 || !(width > 0)) return;
+        float scale = (float) (v.getWidth() / width);
+        float px = (float) (x * scale), py = (float) (y * scale);
+        long now = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent downEvent = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_DOWN, px, py, 0);
+        downEvent.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        v.dispatchTouchEvent(downEvent);
+        downEvent.recycle();
+        android.view.MotionEvent upEvent = android.view.MotionEvent.obtain(now, now + 60, android.view.MotionEvent.ACTION_UP, px, py, 0);
+        upEvent.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        v.dispatchTouchEvent(upEvent);
+        upEvent.recycle();
+    }
+
+    void exitControls() { if (controlsMode) { controlsMode = false; command("nav:exit"); } }
 
     @SuppressLint({"SetJavaScriptEnabled", "RequiresFeature"})
     void create(String id, String kind) {
@@ -222,6 +278,19 @@ final class TabManager {
             JSONObject data = new JSONObject(message.getData());
             String frame = data.optString("frame");
             synchronized (tab) { tab.frames.put(frame, reply); }
+            if ("tap".equals(data.optString("type"))) {
+                double x = data.optDouble("x"), y = data.optDouble("y"), width = data.optDouble("width");
+                activity.main.post(() -> tap(tab, x, y, width));
+                return;
+            }
+            if ("wake".equals(data.optString("type"))) {
+                activity.main.post(() -> hover(tab));
+                return;
+            }
+            if ("nav-exit".equals(data.optString("type"))) {
+                activity.main.post(() -> controlsMode = false);
+                return;
+            }
             if ("facts".equals(data.optString("type"))) {
                 JSONArray videos = data.optJSONArray("videos");
                 activity.playerEvent(MainActivity.event("facts").putOpt("tab", tab.id).putOpt("frame", frame).putOpt("videos", videos));
@@ -273,8 +342,10 @@ final class TabManager {
     private float lastX, lastY, lastW, lastH;
 
     void layout(String active, float x, float y, float w, float h, boolean full) {
+        boolean wasFullscreen = fullscreen;
         activeId = active;
         fullscreen = full && active != null;
+        if (wasFullscreen && !fullscreen) exitControls();
         lastX = x; lastY = y; lastW = w; lastH = h;
         layoutNow();
     }

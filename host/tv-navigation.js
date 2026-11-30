@@ -7,7 +7,7 @@ const FOCUSABLE = [
   'a[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])', 'select:not([disabled])',
   'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])', '[role="button"]', '[role="tab"]',
   '[role="option"]', '[role="menuitem"]', '[role="menuitemcheckbox"]', '[role="menuitemradio"]', '[role="switch"]',
-  '[role="checkbox"]', '[role="radio"]', '[role="link"]', '[contenteditable="true"]',
+  '[role="checkbox"]', '[role="radio"]', '[role="link"]', '[contenteditable="true"]', '.remote-slot',
 ].join(',');
 
 const DIRECTIONS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -32,8 +32,12 @@ function scope() {
   return layers.at(-1) || document.body;
 }
 
+// Duplicate targets inside a movie card: the title opens the same page as the
+// poster, and the poster's bookmark is a hover control. One stop per card.
+const SKIP = '.movie-card .movie-title, .poster-wrap .poster-save';
+
 function candidates(root) {
-  return [...root.querySelectorAll(FOCUSABLE)].filter(element => visible(element) && !element.closest('.remote-slot'));
+  return [...root.querySelectorAll(FOCUSABLE)].filter(element => visible(element) && (element.matches('.remote-slot') || !element.closest('.remote-slot')) && !element.matches(SKIP));
 }
 
 function center(rect) { return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; }
@@ -65,7 +69,11 @@ function best(from, direction, elements) {
 function focusElement(element) {
   if (element.tabIndex < 0 && !element.hasAttribute('tabindex')) element.setAttribute('tabindex', '-1');
   element.focus({ preventScroll: true });
-  element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  // Keep the whole card (poster + title) on screen: center it vertically.
+  const card = element.closest('.movie-card') || element;
+  const rect = card.getBoundingClientRect();
+  const fits = rect.top >= 120 && rect.bottom <= innerHeight - 20;
+  card.scrollIntoView({ block: fits ? 'nearest' : 'center', inline: 'nearest', behavior: 'smooth' });
 }
 
 function typing(element) {
@@ -76,12 +84,25 @@ function typing(element) {
   return false;
 }
 
+/** Focus the video window (after leaving fullscreen) so OK goes back to it. */
+export function focusPlayerSlot() {
+  const slot = document.querySelector('.remote-slot');
+  if (!slot) return false;
+  if (!slot.hasAttribute('tabindex')) slot.setAttribute('tabindex', '-1');
+  slot.focus({ preventScroll: true });
+  return true;
+}
+
 export function installTvNavigation() {
   document.documentElement.dataset.tv = 'true';
   const style = document.createElement('style');
   style.textContent = `
     html[data-tv] :focus-visible, html[data-tv] [data-tv-focus] { outline: 3px solid #ffb02e !important; outline-offset: 3px !important; border-radius: 10px; }
     html[data-tv] { cursor: none; }
+    html[data-tv] .remote-slot:focus { outline: 5px solid #ffb02e !important; outline-offset: 6px !important; border-radius: 18px; }
+    html[data-tv] .poster-button:focus { outline: none !important; }
+    html[data-tv] .poster-wrap:has(> .poster-button:focus) { outline: 4px solid #ffb02e; outline-offset: 4px; transform: scale(1.04); transition: transform .15s ease; z-index: 1; }
+    html[data-tv] .movie-card:has(.poster-button:focus) .movie-title { color: #ffb02e; }
     .nova-tv-toast { position: fixed; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 2147483647; padding: 14px 22px; border-radius: 14px; background: rgba(20,20,24,.92); color: #f3f1ed; font: 500 18px/1.3 system-ui, sans-serif; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
   `;
   document.head.appendChild(style);
@@ -118,6 +139,8 @@ export function installTvNavigation() {
     if (!(element instanceof HTMLElement) || element === document.body || typing(element)) return;
     if (element.matches('button,a[href],input,select,summary')) return;
     event.preventDefault();
+    // OK on the video window returns to fullscreen playback.
+    if (element.matches('.remote-slot')) { window.kadr?.window('fullscreen'); return; }
     element.click();
   });
 

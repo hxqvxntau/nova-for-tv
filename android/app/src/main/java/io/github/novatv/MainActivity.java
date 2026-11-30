@@ -167,26 +167,43 @@ public class MainActivity extends Activity {
             if (down) toPage("window.__nova&&window.__nova.focusSearch()");
             return true;
         }
-        // Fullscreen video: OK pauses, left/right seek, up/down show NOVA's controls.
+        // Fullscreen video. Normal: OK pauses, left/right seek, Up opens the
+        // provider's controls. Controls mode: arrows move, OK presses, Back leaves.
         if (tabs.isFullscreen() && customView == null && tabs.activeIsPlayer()) {
-            switch (code) {
-                case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_ENTER:
-                case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                    if (down && event.getRepeatCount() == 0) tabs.command("toggle");
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_LEFT:
-                    if (down) tabs.command("seek:-10");
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    if (down) tabs.command("seek:10");
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_UP:
-                case KeyEvent.KEYCODE_DPAD_DOWN:
-                    if (down && event.getRepeatCount() == 0) playerEvent(event("fullscreen").putOpt("value", false));
-                    return true;
-                default:
-                    break;
+            boolean first = down && event.getRepeatCount() == 0;
+            if (tabs.inControlsMode()) {
+                switch (code) {
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:
+                    case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                        if (first) tabs.command("nav:click");
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_UP: if (down) tabs.navigate("up"); return true;
+                    case KeyEvent.KEYCODE_DPAD_DOWN: if (down) tabs.navigate("down"); return true;
+                    case KeyEvent.KEYCODE_DPAD_LEFT: if (down) tabs.navigate("left"); return true;
+                    case KeyEvent.KEYCODE_DPAD_RIGHT: if (down) tabs.navigate("right"); return true;
+                    default: break;
+                }
+            } else {
+                switch (code) {
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:
+                    case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                        if (first) tabs.command("toggle");
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_LEFT:
+                        if (down) tabs.command("seek:-10");
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_RIGHT:
+                        if (down) tabs.command("seek:10");
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_UP:
+                    case KeyEvent.KEYCODE_DPAD_DOWN:
+                        if (first) tabs.enterControls();
+                        return true;
+                    default:
+                        break;
+                }
             }
         }
         return super.dispatchKeyEvent(event);
@@ -194,6 +211,10 @@ public class MainActivity extends Activity {
 
     private void onRemoteBack() {
         if (hideCustomView()) return;
+        if (tabs.inControlsMode()) {
+            tabs.exitControls();
+            return;
+        }
         if (tabs.isFullscreen()) {
             playerEvent(event("fullscreen").putOpt("value", false));
             return;
